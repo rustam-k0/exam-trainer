@@ -6,6 +6,24 @@ import { Icon, StudyIllustration } from './visuals'
 
 export type HelpTopic = 'help' | 'privacy' | 'pdf'
 
+const steps = [
+  {
+    title: 'Set up your quiz',
+    hint: 'Check the questions and choose a time limit.',
+    detail: 'Open the sample and choose “Export JSON” for a template. You can edit questions before starting. Leave the time limit blank for untimed practice.',
+  },
+  {
+    title: 'Answer questions',
+    hint: 'Flag questions to revisit before submitting.',
+    detail: 'Use the numbers to jump between questions. “Finish attempt” opens a summary where you can still change answers. Timed quizzes submit automatically when time runs out, even if you close the page and return later.',
+  },
+  {
+    title: 'Review your results',
+    hint: 'Compare your answers with the solutions.',
+    detail: 'The trainer checks choice, short answer and numerical questions against the answer key. Mark written responses, code and answers without a key yourself. Ungraded questions don’t affect your score.',
+  },
+]
+
 export function Help({ topic }: { topic: HelpTopic }) {
   const [copyStatus, setCopyStatus] = useState('')
   async function copyPrompt() {
@@ -16,22 +34,16 @@ export function Help({ topic }: { topic: HelpTopic }) {
   }
 
   return <>
-    <p>Try the sample quiz or load your own questions from a JSON file. Before you start, you can edit the questions and change or remove the time limit.</p>
-    <details>
-      <summary>Where can I get a JSON file?</summary>
-      <p>Open the sample quiz and select “Export JSON” to get a template you can edit. If you already have the text, choose “Paste JSON” on the home page.</p>
-    </details>
+    {steps.map(step => <details key={step.title}>
+      <summary>{step.title}</summary>
+      <p>{step.detail}</p>
+    </details>)}
     <details open={topic === 'pdf'}>
       <summary>How do I use a PDF?</summary>
       <p>Copy the prompt below and send it with your PDF to an AI tool of your choice. Choose “Paste JSON” on the home page and paste the response. Check the questions and answers against the original before you start.</p>
       <p><b>Important</b> · The AI service receives any files you upload to it. Only use material you have permission to share and remove personal information first.</p>
       <button className="btn btn-primary" onClick={copyPrompt}>Copy prompt</button> <span role="status">{copyStatus}</span>
       <pre className="prompt" tabIndex={0}>{CONVERTER_PROMPT}</pre>
-    </details>
-    <details>
-      <summary>How does a quiz work?</summary>
-      <p>Use the question numbers to jump between questions. Flag any you want to revisit. Select “Finish attempt” to check for unanswered questions. You can still return to the quiz until you confirm submission. Timed quizzes submit automatically when time runs out. Closing the page won’t pause the timer.</p>
-      <p>Exam Trainer marks multiple choice, short answer and numerical questions automatically when an answer key is available. You mark written responses, code and questions without a key yourself. Questions without points don’t count towards your score.</p>
     </details>
     <details open={topic === 'privacy'}>
       <summary>Who can see my data?</summary>
@@ -71,7 +83,7 @@ export function LoadView({ onLoad, help }: { onLoad: (e: Exam, w: string[]) => v
     <section className="hero">
       <div>
         <h1>Ready for <span>Moodle<svg viewBox="0 0 200 13" aria-hidden="true"><path d="M3 10Q91 -5 196 8Q104 5 3 13Z" fill="#1eab98"/></svg></span>?</h1>
-        <p>Turn your own questions into a practice exam. Try it with or without a timer, then review your answers to see what to work on next.</p>
+        <p>Turn your questions into a Moodle-style practice exam. No sign-in required.</p>
         <div className="actions">
           <button className="btn btn-primary" onClick={() => onLoad(DEMO_EXAM, [])}><Icon name="play" size={16}/>Try a sample quiz</button>
           <span>{DEMO_EXAM.questions.length} questions · {DEMO_EXAM.durationMinutes} min</span>
@@ -82,13 +94,14 @@ export function LoadView({ onLoad, help }: { onLoad: (e: Exam, w: string[]) => v
 
     <div className="home-columns">
       <section className="loader">
-        <h2>Load your own quiz</h2>
-        <div className="modes">
-          <button aria-pressed={!paste} onClick={() => { setPaste(false); setErrors([]) }}><Icon name="file" size={17}/>File</button>
-          <button aria-pressed={paste} onClick={() => { setPaste(true); setErrors([]) }}><Icon name="code" size={18}/>Paste JSON</button>
+        <div className="row-between">
+          <h2>Load a quiz</h2>
+          <button className="btn btn-link" onClick={() => { setPaste(!paste); setErrors([]) }}>
+            <Icon name={paste ? 'file' : 'code'} size={18}/>{paste ? 'Use a file' : 'Paste JSON'}
+          </button>
         </div>
         {paste ? <div className="paste">
-          <textarea aria-label="JSON text" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder='{ "title": "...", "questions": [...] }' />
+          <textarea autoFocus aria-label="JSON text" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder='{ "title": "...", "questions": [...] }' />
           <button className="btn btn-primary" disabled={!text.trim()} onClick={() => accept(text)}>Load quiz<Icon name="next" size={17}/></button>
         </div> : <>
           <input ref={picker} type="file" accept=".json,application/json" hidden onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = '' }}/>
@@ -97,8 +110,7 @@ export function LoadView({ onLoad, help }: { onLoad: (e: Exam, w: string[]) => v
             onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); readFile(e.dataTransfer.files[0]) }}>
             <Icon name="upload" size={29}/>
-            <span>Drop a JSON file here or</span>
-            <strong>Choose file</strong>
+            <span><strong>Choose a JSON file</strong> or drop it here</span>
           </button>
         </>}
         {errors.length > 0 && <div role="alert" className="alert alert-danger">{errors.join(' ')}</div>}
@@ -108,17 +120,20 @@ export function LoadView({ onLoad, help }: { onLoad: (e: Exam, w: string[]) => v
       <section className="steps">
         <h2>How it works</h2>
         <ol>
-          <li><b>Set up your quiz</b><p>Try the sample or load your own questions. Check the quiz and set a time limit if you want one.</p></li>
-          <li><b>Answer the questions</b><p>Move between questions in any order and flag the ones you want to revisit.</p></li>
-          <li><b>Review your results</b><p>Compare your answers with the solutions and mark your own written responses.</p></li>
+          {steps.map(step => <li key={step.title}>
+            <details>
+              <summary><b>{step.title}</b><span>{step.hint}</span><Icon name="chevron" size={18}/></summary>
+              <p>{step.detail}</p>
+            </details>
+          </li>)}
         </ol>
       </section>
     </div>
 
-    <section className="privacy">
-      <Icon name="shield" size={28}/>
-      <div><b>Your data stays in your browser.</b> No sign-in or uploads. Your quiz and answers are processed locally.</div>
-      <button className="btn btn-link" onClick={() => help('privacy')}>Learn more<Icon name="next" size={16}/></button>
-    </section>
+    <button className="privacy" onClick={() => help('privacy')}>
+      <Icon name="shield" size={22}/>
+      <span>Your quiz and answers stay in this browser.</span>
+      <Icon name="next" size={16}/>
+    </button>
   </main>
 }
