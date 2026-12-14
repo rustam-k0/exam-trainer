@@ -1,4 +1,4 @@
-# Prüfungstrainer
+# Exam Trainer
 
 Standalone, Moodle-style exam trainer. No login, no backend: everything runs in the browser.
 

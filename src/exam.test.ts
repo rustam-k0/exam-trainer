@@ -9,7 +9,7 @@ describe('parseExam', () => {
     expect(parseExam({ title: 't' }).exam).toBeNull()
   })
   it('keeps missing facts empty instead of inventing them', () => {
-    const { exam } = parseExam({ questions: [{ prompt: 'Erklären Sie X.' }] })
+    const { exam } = parseExam({ questions: [{ prompt: 'Explain X.' }] })
     expect(exam!.questions[0]).toMatchObject({ type: 'text', points: null, answer: null, options: null })
     expect(exam!.durationMinutes).toBeNull()
   })

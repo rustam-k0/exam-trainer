@@ -37,15 +37,15 @@ const num = (v: unknown): number | null => {
 /** Validate and normalize untrusted JSON. Never fills in missing facts. */
 export function parseExam(raw: unknown): { exam: Exam | null; errors: string[] } {
   const errors: string[] = []
-  if (!raw || typeof raw !== 'object') return { exam: null, errors: ['JSON muss ein Objekt sein.'] }
+  if (!raw || typeof raw !== 'object') return { exam: null, errors: ['The JSON must be an object.'] }
   const r = raw as Record<string, unknown>
-  if (!Array.isArray(r.questions) || r.questions.length === 0) return { exam: null, errors: ['"questions" fehlt oder ist leer.'] }
+  if (!Array.isArray(r.questions) || r.questions.length === 0) return { exam: null, errors: ['The "questions" array is missing or empty.'] }
   const seen = new Set<string>()
   const questions: Question[] = r.questions.map((item, i) => {
     const q = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
-    const label = `Frage ${i + 1}`
+    const label = `Question ${i + 1}`
     let id = str(q.id).trim() || `q${i + 1}`
-    if (seen.has(id)) { errors.push(`${label}: doppelte id "${id}".`); id = `${id}-${i + 1}` }
+    if (seen.has(id)) { errors.push(`${label}: duplicate ID "${id}".`); id = `${id}-${i + 1}` }
     seen.add(id)
     const rawOptions = Array.isArray(q.options) ? q.options : null
     const options = rawOptions && rawOptions.length
@@ -56,14 +56,14 @@ export function parseExam(raw: unknown): { exam: Exam | null; errors: string[] }
       : null
     let type = str(q.type) as QuestionType
     if (!QUESTION_TYPES.includes(type)) {
-      if (type) errors.push(`${label}: unbekannter Typ "${type}", als "text" übernommen.`)
+      if (type) errors.push(`${label}: unknown type "${type}". Imported as "${options ? 'single' : 'text'}".`)
       type = options ? 'single' : 'text'
     }
     if ((type === 'single' || type === 'multiple') && !options) {
-      errors.push(`${label}: Typ "${type}" ohne Optionen, als "text" übernommen.`)
+      errors.push(`${label}: type "${type}" requires options. Imported as "text".`)
       type = 'text'
     }
-    if (!str(q.prompt).trim()) errors.push(`${label}: Aufgabentext fehlt.`)
+    if (!str(q.prompt).trim()) errors.push(`${label}: question text is missing.`)
     const a = q.answer && typeof q.answer === 'object' ? (q.answer as Record<string, unknown>) : null
     let correct: Answer['correct'] = null
     if (a) {
@@ -83,7 +83,7 @@ export function parseExam(raw: unknown): { exam: Exam | null; errors: string[] }
     }
   })
   return {
-    exam: { title: str(r.title).trim() || 'Ohne Titel', durationMinutes: num(r.durationMinutes), source: r.source == null ? null : str(r.source), questions },
+    exam: { title: str(r.title).trim() || 'Untitled quiz', durationMinutes: num(r.durationMinutes), source: r.source == null ? null : str(r.source), questions },
     errors,
   }
 }

@@ -11,32 +11,32 @@ export function Help({ topic }: { topic: HelpTopic }) {
   async function copyPrompt() {
     try {
       await navigator.clipboard.writeText(CONVERTER_PROMPT)
-      setCopyStatus('Kopiert')
-    } catch { setCopyStatus('Bitte markiere und kopiere den Text unten.') }
+      setCopyStatus('Copied')
+    } catch { setCopyStatus('Select the text below and copy it manually.') }
   }
 
   return <>
-    <p>Öffne den Beispieltest oder lade deine Fragen im JSON-Format. Vor dem Start kannst du die Fragen bearbeiten, das Zeitlimit ändern oder es ganz entfernen.</p>
+    <p>Try the sample quiz or load your own questions from a JSON file. Before you start, you can edit the questions and change or remove the time limit.</p>
     <details>
-      <summary>Wie komme ich an eine JSON-Datei?</summary>
-      <p>Öffne den Beispieltest und wähle „JSON exportieren“. Du kannst diese Vorlage bearbeiten oder hier direkt den passenden JSON-Text einfügen.</p>
+      <summary>Where can I get a JSON file?</summary>
+      <p>Open the sample quiz and select “Export JSON” to get a template you can edit. If you already have the text, choose “Paste JSON” on the home page.</p>
     </details>
     <details open={topic === 'pdf'}>
-      <summary>Wie kann ich eine PDF verwenden?</summary>
-      <p>Kopiere die Anweisung und gib sie mit deiner PDF an ein KI-Tool deiner Wahl. Füge die Antwort über „JSON einfügen“ ein. Vergleiche Fragen und Lösungen vor dem Start mit dem Original.</p>
-      <p><b>Wichtig</b> · Externe KI-Dienste erhalten die Inhalte, die du dort hochlädst. Verwende nur freigegebene Unterlagen ohne persönliche Daten.</p>
-      <button className="btn btn-primary" onClick={copyPrompt}>Anweisung kopieren</button> <span role="status">{copyStatus}</span>
+      <summary>How do I use a PDF?</summary>
+      <p>Copy the prompt below and send it with your PDF to an AI tool of your choice. Choose “Paste JSON” on the home page and paste the response. Check the questions and answers against the original before you start.</p>
+      <p><b>Important</b> · The AI service receives any files you upload to it. Only use material you have permission to share and remove personal information first.</p>
+      <button className="btn btn-primary" onClick={copyPrompt}>Copy prompt</button> <span role="status">{copyStatus}</span>
       <pre className="prompt" tabIndex={0}>{CONVERTER_PROMPT}</pre>
     </details>
     <details>
-      <summary>Wie läuft ein Versuch ab?</summary>
-      <p>Über die Nummern springst du zwischen Fragen. Markiere Unsicheres mit der Fahne. Unter „Versuch beenden“ kannst du offene Fragen prüfen und zum Test zurückkehren. Erst „Abgeben“ schließt den Versuch nach Bestätigung ab. Bei Zeitablauf geschieht das automatisch, auch wenn du die Seite später wieder öffnest.</p>
-      <p>Aufgaben mit Lösungsschlüssel wertet der Trainer automatisch aus. Freitext, Code und Aufgaben ohne Schlüssel prüfst du selbst. Fragen ohne Punktzahl zählen nicht zum Ergebnis.</p>
+      <summary>How does a quiz work?</summary>
+      <p>Use the question numbers to jump between questions. Flag any you want to revisit. Select “Finish attempt” to check for unanswered questions. You can still return to the quiz until you confirm submission. Timed quizzes submit automatically when time runs out. Closing the page won’t pause the timer.</p>
+      <p>Exam Trainer marks multiple choice, short answer and numerical questions automatically when an answer key is available. You mark written responses, code and questions without a key yourself. Questions without points don’t count towards your score.</p>
     </details>
     <details open={topic === 'privacy'}>
-      <summary>Wer sieht meine Daten?</summary>
-      <p>Der Trainer verarbeitet deine Datei und Antworten in diesem Browser. Er übermittelt sie weder an Moodle noch an einen Server. Es gibt keine Anmeldung und keine Synchronisierung.</p>
-      <p>Wer dasselbe Browserprofil nutzt, kann gespeicherte Daten sehen. Wenn du nach der Auswertung zur Startseite gehst, wird der aktuelle Test mit deinen Antworten entfernt. Bis zu 100 Ergebnisse bleiben unter „Verlauf“, bis du sie dort oder über die Browserdaten löschst.</p>
+      <summary>Who can see my data?</summary>
+      <p>Exam Trainer processes your file and answers in this browser. It never sends them to Moodle or a server. You don’t need an account, and your results don’t sync across devices.</p>
+      <p>Anyone using this browser profile can see saved data. Returning home after reviewing your results removes the current quiz and your answers. History keeps your last 100 results until you clear your history or delete your browser data.</p>
     </details>
   </>
 }
@@ -51,7 +51,7 @@ export function LoadView({ onLoad, help }: { onLoad: (e: Exam, w: string[]) => v
   function accept(raw: string) {
     let data: unknown
     try { data = JSON.parse(raw.trim()) } catch {
-      setErrors(['Der Inhalt ist kein gültiges JSON. Prüfe, ob du den vollständigen Test ohne zusätzlichen Text eingefügt hast.'])
+      setErrors(['Invalid JSON. Check that you included the entire quiz without any extra text.'])
       return
     }
     const { exam, errors } = parseExam(data)
@@ -61,20 +61,20 @@ export function LoadView({ onLoad, help }: { onLoad: (e: Exam, w: string[]) => v
   async function readFile(file?: File) {
     if (!file) return
     if (/\.pdf$/i.test(file.name)) {
-      setErrors(['Wandle deine PDF zuerst in JSON um. Die Anleitung findest du unter „Hilfe“.'])
+      setErrors(['Convert your PDF to JSON first. Open Help for instructions.'])
       return
     }
-    try { accept(await file.text()) } catch { setErrors(['Die Datei konnte nicht gelesen werden. Bitte wähle sie erneut aus.']) }
+    try { accept(await file.text()) } catch { setErrors(['Couldn’t read this file. Please select it again.']) }
   }
 
   return <main tabIndex={-1} className="page home">
     <section className="hero">
       <div>
-        <h1>Üben wie in <span>Moodle<svg viewBox="0 0 200 13" aria-hidden="true"><path d="M3 10Q91 -5 196 8Q104 5 3 13Z" fill="#1eab98"/></svg></span>.</h1>
-        <p>Bereite dich mit eigenen Fragen auf deine Prüfung vor. Übe mit oder ohne Zeitlimit und sieh nach der Abgabe, wo du noch unsicher bist.</p>
+        <h1>Ready for <span>Moodle<svg viewBox="0 0 200 13" aria-hidden="true"><path d="M3 10Q91 -5 196 8Q104 5 3 13Z" fill="#1eab98"/></svg></span>?</h1>
+        <p>Turn your own questions into a practice exam. Try it with or without a timer, then review your answers to see what to work on next.</p>
         <div className="actions">
-          <button className="btn btn-primary" onClick={() => onLoad(DEMO_EXAM, [])}><Icon name="play" size={16}/>Beispieltest öffnen</button>
-          <span>{DEMO_EXAM.questions.length} Fragen · {DEMO_EXAM.durationMinutes} Min.</span>
+          <button className="btn btn-primary" onClick={() => onLoad(DEMO_EXAM, [])}><Icon name="play" size={16}/>Try a sample quiz</button>
+          <span>{DEMO_EXAM.questions.length} questions · {DEMO_EXAM.durationMinutes} min</span>
         </div>
       </div>
       <StudyIllustration />
@@ -82,14 +82,14 @@ export function LoadView({ onLoad, help }: { onLoad: (e: Exam, w: string[]) => v
 
     <div className="home-columns">
       <section className="loader">
-        <h2>Eigenen Test laden</h2>
+        <h2>Load your own quiz</h2>
         <div className="modes">
-          <button aria-pressed={!paste} onClick={() => { setPaste(false); setErrors([]) }}><Icon name="file" size={17}/>Datei</button>
-          <button aria-pressed={paste} onClick={() => { setPaste(true); setErrors([]) }}><Icon name="code" size={18}/>JSON einfügen</button>
+          <button aria-pressed={!paste} onClick={() => { setPaste(false); setErrors([]) }}><Icon name="file" size={17}/>File</button>
+          <button aria-pressed={paste} onClick={() => { setPaste(true); setErrors([]) }}><Icon name="code" size={18}/>Paste JSON</button>
         </div>
         {paste ? <div className="paste">
-          <textarea aria-label="JSON-Text" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder='{ "title": "...", "questions": [...] }' />
-          <button className="btn btn-primary" disabled={!text.trim()} onClick={() => accept(text)}>Test laden<Icon name="next" size={17}/></button>
+          <textarea aria-label="JSON text" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder='{ "title": "...", "questions": [...] }' />
+          <button className="btn btn-primary" disabled={!text.trim()} onClick={() => accept(text)}>Load quiz<Icon name="next" size={17}/></button>
         </div> : <>
           <input ref={picker} type="file" accept=".json,application/json" hidden onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = '' }}/>
           <button className={drag ? 'drop over' : 'drop'} onClick={() => picker.current?.click()}
@@ -97,28 +97,28 @@ export function LoadView({ onLoad, help }: { onLoad: (e: Exam, w: string[]) => v
             onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); readFile(e.dataTransfer.files[0]) }}>
             <Icon name="upload" size={29}/>
-            <span>JSON-Datei hierher ziehen oder</span>
-            <strong>Datei auswählen</strong>
+            <span>Drop a JSON file here or</span>
+            <strong>Choose file</strong>
           </button>
         </>}
         {errors.length > 0 && <div role="alert" className="alert alert-danger">{errors.join(' ')}</div>}
-        <button className="btn btn-link" onClick={() => help('pdf')}>Du hast nur eine PDF?<Icon name="next" size={16}/></button>
+        <button className="btn btn-link" onClick={() => help('pdf')}>Only have a PDF?<Icon name="next" size={16}/></button>
       </section>
 
       <section className="steps">
-        <h2>So funktioniert’s</h2>
+        <h2>How it works</h2>
         <ol>
-          <li><b>Test vorbereiten</b><p>Öffne ein Beispiel oder lade deine Fragen. Prüfe die Aufgaben und stelle das Zeitlimit ein.</p></li>
-          <li><b>Fragen beantworten</b><p>Wechsle frei zwischen Fragen und markiere Aufgaben, die du später noch prüfen möchtest.</p></li>
-          <li><b>Ergebnis ansehen</b><p>Vergleiche deine Antworten mit den Lösungen und bewerte offene Aufgaben selbst.</p></li>
+          <li><b>Set up your quiz</b><p>Try the sample or load your own questions. Check the quiz and set a time limit if you want one.</p></li>
+          <li><b>Answer the questions</b><p>Move between questions in any order and flag the ones you want to revisit.</p></li>
+          <li><b>Review your results</b><p>Compare your answers with the solutions and mark your own written responses.</p></li>
         </ol>
       </section>
     </div>
 
     <section className="privacy">
       <Icon name="shield" size={28}/>
-      <div><b>Deine Daten bleiben im Browser.</b> Keine Anmeldung, kein Upload. Test und Antworten werden lokal verarbeitet.</div>
-      <button className="btn btn-link" onClick={() => help('privacy')}>Mehr erfahren<Icon name="next" size={16}/></button>
+      <div><b>Your data stays in your browser.</b> No sign-in or uploads. Your quiz and answers are processed locally.</div>
+      <button className="btn btn-link" onClick={() => help('privacy')}>Learn more<Icon name="next" size={16}/></button>
     </section>
   </main>
 }
