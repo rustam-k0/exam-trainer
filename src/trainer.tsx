@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   type Exam, type Grade, type Option, type Question, type QuestionType, type Response,
-  QUESTION_TYPES, correctText, exportExam, grade, hasKey, isAnswered, parseExam,
+  QUESTION_TYPES, correctText, exportExam, grade, hasKey, isAnswered,
 } from './exam'
 import { Markdown } from './markdown'
-import { CONVERTER_PROMPT } from './prompt'
-import { DEMO_EXAM } from './demo'
+import { Help, LoadView, type HelpTopic } from './home'
+import { Icon } from './visuals'
 
 type Phase = 'edit' | 'run' | 'summary' | 'review'
 interface Session {
@@ -28,6 +28,7 @@ const load = <T,>(key: string, fallback: T): T => {
   try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback } catch { return fallback }
 }
 const fmt = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const questionCount = (n: number) => `${n} ${n === 1 ? 'Frage' : 'Fragen'}`
 const clock = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000))
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
@@ -35,7 +36,7 @@ const clock = (ms: number) => {
 }
 const duration = (ms: number) => {
   const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
-  return [h && `${h} Stunden`, m && `${m} Minuten`, `${sec} Sekunden`].filter(Boolean).join(' ')
+  return [h && `${h} Std.`, m && `${m} Min.`, `${sec} Sek.`].filter(Boolean).join(' ')
 }
 const dateTime = (t: number) => new Date(t).toLocaleString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const STATUS_LABEL: Record<Grade['status'], string> = {
@@ -77,8 +78,29 @@ export default function Trainer() {
   const [session, setSession] = useState<Session | null>(() => load<Session | null>(SESSION_KEY, null))
   const [history, setHistory] = useState<Attempt[]>(() => load<Attempt[]>(HISTORY_KEY, []))
 
-  useEffect(() => { session ? localStorage.setItem(SESSION_KEY, JSON.stringify(session)) : localStorage.removeItem(SESSION_KEY) }, [session])
-  useEffect(() => { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)) }, [history])
+  const [dialog, setDialog] = useState<HelpTopic | 'history' | 'submit' | 'discard' | null>(null)
+  const [storageError, setStorageError] = useState(false)
+  const phase = session?.phase
+  const active = phase === 'run' || phase === 'summary'
+  const close = () => setDialog(null)
+  const home = () => phase === 'edit' ? setDialog('discard') : setSession(null)
+
+  useEffect(() => {
+    try {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+      else localStorage.removeItem(SESSION_KEY)
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(history))
+      setStorageError(false)
+    } catch { setStorageError(true) }
+  }, [session, history])
+
+  const step = !session ? 'Startseite' : phase === 'edit' ? 'Vorbereitung' : phase === 'review' ? 'Auswertung'
+    : phase === 'summary' ? 'Zusammenfassung' : `Frage ${session.current + 1} von ${session.exam.questions.length}`
+  useEffect(() => {
+    document.title = step + ' · Prüfungstrainer'
+    window.scrollTo(0, 0)
+    document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
+  }, [step, phase])
 
   const update = (patch: Partial<Session>) => setSession((s) => (s ? { ...s, ...patch } : s))
 
@@ -87,9 +109,10 @@ export default function Trainer() {
   const submit = () => {
     const s = current.current
     if (!s || s.phase === 'review') return
-    const end = Date.now()
+    const end = Math.min(Date.now(), s.deadline ?? Infinity)
     const done: Session = { ...s, phase: 'review', submittedAt: end }
     current.current = done
+    close()
     setSession(done)
     const id = s.startedAt ?? end
     setHistory((h) => [{ id, title: s.exam.title, date: end, seconds: Math.round((end - id) / 1000), ...totals(done) }, ...h.filter((a) => a.id !== id)].slice(0, 100))
@@ -108,12 +131,24 @@ export default function Trainer() {
   return (
     <div className="moodle">
       <header className="topbar">
-        <button className="brand" onClick={() => (session?.phase === 'run' || session?.phase === 'summary') ? undefined : setSession(null)} title="Startseite">
-          <b>Prüfungstrainer</b>
-        </button>
-        {session && <span className="crumb">{session.exam.title}</span>}
+        <nav aria-label="Hauptnavigation">
+          <button className="brand" disabled={active} onClick={home}><Icon name="test" size={31}/>Prüfungstrainer</button>
+          {active ? <span className="active-label">Übungsmodus</span> : <>
+            <button className="home-link" aria-current={!session ? 'page' : undefined} onClick={home}>Startseite</button>
+            <button aria-label="Verlauf" onClick={() => setDialog('history')}><Icon name="history" size={18}/><span>Verlauf</span></button>
+          </>}
+          <button className="help" aria-label="Hilfe" onClick={() => setDialog('help')}><Icon name="help"/><span>Hilfe</span></button>
+        </nav>
       </header>
-      {!session && <LoadView onLoad={start} history={history} clearHistory={() => setHistory([])} />}
+      {storageError && <div role="alert" className="alert alert-warning">Speichern im Browser fehlgeschlagen. Änderungen können beim Neuladen verloren gehen.</div>}
+      {!session && <LoadView onLoad={start} help={setDialog} />}
+      {session && <div className="exam-header page">
+        <div className="crumb">
+          {active ? 'Testversuch' : <button onClick={home}>Startseite</button>}
+          <span>/</span>{step}
+        </div>
+        <h1><Icon name="test" size={36}/>{session.exam.title.trim() || 'Ohne Titel'}</h1>
+      </div>}
       {session?.phase === 'edit' && (
         <EditView
           session={session}
@@ -122,10 +157,10 @@ export default function Trainer() {
             const now = Date.now()
             update({ phase: 'run', startedAt: now, deadline: session.exam.durationMinutes ? now + session.exam.durationMinutes * 60000 : null, answers: {}, flags: [], current: 0, manual: {}, submittedAt: null })
           }}
-          onBack={() => setSession(null)}
+          onBack={home}
         />
       )}
-      {(session?.phase === 'run' || session?.phase === 'summary') && <RunView session={session} update={update} submit={submit} />}
+      {(session?.phase === 'run' || session?.phase === 'summary') && <RunView session={session} update={update} submit={submit} confirmSubmit={() => setDialog('submit')} storageError={storageError} />}
       {session?.phase === 'review' && (
         <ReviewView
           session={session}
@@ -134,76 +169,51 @@ export default function Trainer() {
           leave={() => setSession(null)}
         />
       )}
-    </div>
-  )
-}
-
-/* ---------- Load ---------- */
-
-function LoadView({ onLoad, history, clearHistory }: { onLoad: (e: Exam, w: string[]) => void; history: Attempt[]; clearHistory: () => void }) {
-  const [text, setText] = useState('')
-  const [errors, setErrors] = useState<string[]>([])
-  const [copied, setCopied] = useState(false)
-  const [drag, setDrag] = useState(false)
-
-  const accept = (raw: string) => {
-    let data: unknown
-    try { data = JSON.parse(raw) } catch (e) { setErrors([`Kein gültiges JSON: ${(e as Error).message}`]); return }
-    const { exam, errors } = parseExam(data)
-    if (!exam) { setErrors(errors); return }
-    onLoad(exam, errors)
-  }
-  const readFile = (f: File | undefined) => { if (f) f.text().then(accept) }
-
-  return (
-    <main className="page narrow">
-      <h1>Test laden</h1>
-      <div
-        className={`drop ${drag ? 'over' : ''}`}
-        onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); readFile(e.dataTransfer.files[0]) }}
-      >
-        <p>JSON-Datei hierher ziehen oder</p>
-        <label className="btn btn-primary">Datei auswählen<input type="file" accept=".json,application/json" hidden onChange={(e) => readFile(e.target.files?.[0])} /></label>
-      </div>
-      <details className="box">
-        <summary>JSON einfügen</summary>
-        <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder='{ "title": "...", "questions": [...] }' />
-        <button className="btn btn-primary" disabled={!text.trim()} onClick={() => accept(text)}>Laden</button>
-      </details>
-      {errors.length > 0 && <div className="alert alert-danger">{errors.map((e) => <div key={e}>{e}</div>)}</div>}
-      <p><button className="btn btn-link" onClick={() => onLoad(DEMO_EXAM, [])}>Beispieltest öffnen</button></p>
-
-      <section className="box">
-        <div className="row-between">
-          <h2>PDF → JSON (Prompt für ein LLM)</h2>
-          <button className="btn btn-secondary" onClick={() => navigator.clipboard.writeText(CONVERTER_PROMPT).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>
-            {copied ? 'Kopiert' : 'Kopieren'}
-          </button>
-        </div>
-        <p className="muted">PDF zusammen mit diesem Prompt an ein LLM geben, die Antwort als .json speichern und hier laden. Vor dem Start immer prüfen.</p>
-        <pre className="prompt">{CONVERTER_PROMPT}</pre>
-      </section>
-
-      {history.length > 0 && (
-        <section className="box">
-          <div className="row-between"><h2>Bisherige Versuche</h2><button className="btn btn-link" onClick={() => confirm('Verlauf löschen?') && clearHistory()}>Verlauf löschen</button></div>
-          <table className="generaltable">
+      {dialog === 'history' && <Modal title="Bisherige Versuche" close={close} wide>
+        {history.length === 0 ? <p>Hier siehst du deine Ergebnisse, sobald du einen Test abgegeben hast.</p> : <>
+          <div className="table-scroll"><table className="generaltable">
             <thead><tr><th>Test</th><th>Datum</th><th>Dauer</th><th>Bewertung</th></tr></thead>
             <tbody>{history.map((a) => (
-              <tr key={`${a.id}-${a.date}`}>
+              <tr key={a.id}>
                 <td>{a.title}</td>
                 <td>{new Date(a.date).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</td>
                 <td>{clock(a.seconds * 1000)}</td>
                 <td>{a.max ? `${fmt(a.score)} / ${fmt(a.max)} (${Math.round((a.score / a.max) * 100)} %)` : '–'}{a.pending ? ` · ${a.pending} offen` : ''}</td>
               </tr>
             ))}</tbody>
-          </table>
-        </section>
-      )}
-    </main>
+          </table></div>
+          <button className="btn btn-link danger" onClick={() => confirm('Alle gespeicherten Ergebnisse löschen?') && setHistory([])}>Verlauf löschen</button>
+        </>}
+      </Modal>}
+      {dialog === 'discard' && <Modal title="Zurück zur Startseite?" close={close}>
+        <p>Der geladene Test wird geschlossen. Exportiere deine Änderungen vorher als JSON, wenn du sie behalten möchtest.</p>
+        <div className="actions"><button className="btn btn-secondary" onClick={close}>Abbrechen</button>
+          <button className="btn btn-primary" onClick={() => { close(); setSession(null) }}>Test schließen</button></div>
+      </Modal>}
+      {dialog === 'submit' && session && <Modal title="Versuch abgeben?" close={close}>
+        <p>Offene Fragen: <b>{session.exam.questions.filter(q => !isAnswered(session.answers[q.id])).length}</b>. Nach der Abgabe kannst du deine Antworten nicht mehr ändern.</p>
+        <div className="actions"><button className="btn btn-secondary" onClick={close}>Abbrechen</button>
+          <button className="btn btn-primary" onClick={submit}>Abgeben und beenden</button></div>
+      </Modal>}
+      {(dialog === 'help' || dialog === 'pdf' || dialog === 'privacy') && <Modal title="Hilfe zum Prüfungstrainer" close={close}>
+        {active && session?.deadline && <div className="alert alert-warning">Die Prüfungszeit läuft weiter.</div>}
+        <Help topic={dialog}/>
+      </Modal>}
+    </div>
   )
+}
+
+function Modal({ title, children, close, wide }: { title: string; children: ReactNode; close: () => void; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const el = ref.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  return <dialog ref={ref} aria-labelledby="modal-title" onCancel={close} className={wide ? 'wide' : ''}>
+    <div className="row-between"><h2 id="modal-title">{title}</h2><button className="icon-btn" aria-label="Schließen" onClick={close}><Icon name="close"/></button></div>
+    {children}
+  </dialog>
 }
 
 /* ---------- Edit ---------- */
@@ -211,34 +221,36 @@ function LoadView({ onLoad, history, clearHistory }: { onLoad: (e: Exam, w: stri
 function EditView({ session, onChange, onStart, onBack }: { session: Session; onChange: (e: Exam) => void; onStart: () => void; onBack: () => void }) {
   const { exam, warnings } = session
   const setQ = (i: number, patch: Partial<Question>) => onChange({ ...exam, questions: exam.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) })
-  const keyless = exam.questions.filter((q) => !hasKey(q)).length
+  const manual = exam.questions.filter((q) => q.type === 'text' || q.type === 'code' || !hasKey(q)).length
   const pointless = exam.questions.filter((q) => q.points == null).length
   const [openAll, setOpenAll] = useState(false)
 
   return (
-    <main className="page">
+    <main tabIndex={-1} className="page edit">
       <div className="row-between">
-        <h1>Vor dem Start prüfen</h1>
+        <h2>Vor dem Start</h2>
         <div className="actions">
           <button className="btn btn-secondary" onClick={onBack}>Zurück</button>
-          <button className="btn btn-secondary" onClick={() => download(`${exam.title.replace(/[^\w-]+/g, '-').toLowerCase() || 'test'}.json`, exportExam(exam))}>JSON exportieren</button>
-          <button className="btn btn-primary" onClick={onStart}>Test starten</button>
+          <button className="btn btn-secondary" onClick={() => download(`${exam.title.replace(/[^\w-]+/g, '-').toLowerCase() || 'test'}.json`, exportExam(exam))}><Icon name="download" size={17}/>JSON exportieren</button>
+          <button className="btn btn-primary" disabled={!exam.questions.length || (exam.durationMinutes != null && exam.durationMinutes <= 0)} onClick={onStart}>Test starten<Icon name="next" size={18}/></button>
         </div>
       </div>
       {warnings.length > 0 && <div className="alert alert-warning"><b>Hinweise beim Import:</b>{warnings.map((w) => <div key={w}>{w}</div>)}</div>}
       <div className="box form-grid">
         <label>Titel<input value={exam.title} onChange={(e) => onChange({ ...exam, title: e.target.value })} /></label>
-        <label>Zeitbegrenzung (Minuten, leer = ohne)
-          <input type="number" min={1} value={exam.durationMinutes ?? ''} onChange={(e) => onChange({ ...exam, durationMinutes: e.target.value ? Number(e.target.value) : null })} />
+        <label>Zeitlimit in Minuten (leer = ohne)
+          <input type="number" min={0} step="any" value={exam.durationMinutes ?? ''} onChange={(e) => onChange({ ...exam, durationMinutes: e.target.value ? Number(e.target.value) : null })} />
         </label>
         <p className="muted span">
-          {exam.questions.length} Fragen · {fmt(exam.questions.reduce((s, q) => s + (q.points ?? 0), 0))} Punkte
-          {keyless > 0 && ` · ${keyless} ohne Lösung (Selbstkontrolle)`}
+          {questionCount(exam.questions.length)}
+          {pointless < exam.questions.length && ` · ${fmt(exam.questions.reduce((s, q) => s + (q.points ?? 0), 0))} Punkte`}
+          {manual > 0 && ` · ${manual} zur Selbstkontrolle`}
           {pointless > 0 && ` · ${pointless} ohne Punkte`}
-          {exam.source && ` · Quelle: ${exam.source}`}
+          {exam.source && <><br/>Quelle: {exam.source}</>}
+          {exam.durationMinutes != null && <><br/>{exam.durationMinutes <= 0 ? 'Gib ein positives Zeitlimit ein oder lasse das Feld leer.' : 'Die Zeit läuft ab Teststart. Bei Zeitablauf wird automatisch abgegeben.'}</>}
         </p>
       </div>
-      <p><button className="btn btn-link" onClick={() => setOpenAll((v) => !v)}>{openAll ? 'Alle zuklappen' : 'Alle aufklappen'}</button></p>
+      <div className="row-between"><h2>Fragen bearbeiten</h2><button className="btn btn-link" onClick={() => setOpenAll((v) => !v)}>{openAll ? 'Alle zuklappen' : 'Alle aufklappen'}</button></div>
       {exam.questions.map((q, i) => (
         <QuestionEditor
           key={`${q.id}-${openAll}`}
@@ -296,8 +308,8 @@ function QuestionEditor({ q, open, onChange, onDelete }: { q: Question; open: bo
             {(q.options ?? []).map((o, j) => (
               <div className="opt-row" key={j}>
                 <input type={q.type === 'single' ? 'radio' : 'checkbox'} checked={keyList.includes(o.id)} onChange={() => toggleKey(o.id)} title="richtig" />
-                <input className="opt-id" value={o.id} onChange={(e) => setOptions(q.options!.map((x, k) => (k === j ? { ...x, id: e.target.value } : x)))} />
-                <input className="grow" value={o.text} onChange={(e) => setOptions(q.options!.map((x, k) => (k === j ? { ...x, text: e.target.value } : x)))} />
+                <input aria-label={`Kürzel für Option ${j + 1}`} className="opt-id" value={o.id} onChange={(e) => setOptions(q.options!.map((x, k) => (k === j ? { ...x, id: e.target.value } : x)))} />
+                <input aria-label={`Text für Option ${j + 1}`} className="grow" value={o.text} onChange={(e) => setOptions(q.options!.map((x, k) => (k === j ? { ...x, text: e.target.value } : x)))} />
                 <button className="btn btn-link" onClick={() => setOptions(q.options!.filter((_, k) => k !== j))}>entfernen</button>
               </div>
             ))}
@@ -338,8 +350,51 @@ function useNow(active: boolean) {
   return now
 }
 
-function RunView({ session, update, submit }: { session: Session; update: (p: Partial<Session>) => void; submit: () => void }) {
+function QuizNav({ session, go, finish, storageError }: {
+  session: Session; go: (i: number) => void; finish: () => void; storageError?: boolean
+}) {
+  const { exam, answers, current, flags, phase } = session
+  const [expanded, setExpanded] = useState(() => !window.matchMedia('(max-width: 900px)').matches)
+  const review = phase === 'review'
+  const answered = exam.questions.filter(q => isAnswered(answers[q.id])).length
+  const count = exam.questions.length
+  const symbol = { correct: '✓', partial: '◐', incorrect: '✕', manual: '?', unanswered: '–' }
+  return <aside className="quiz-nav" aria-label="Test-Navigation">
+    <button className="drawer-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      Test-Navigation<Icon name="panel"/>
+    </button>
+    <div hidden={!expanded}>
+      <div className="progress-label">{answered} von {count} beantwortet</div>
+      <progress aria-label="Beantwortete Fragen" value={answered} max={count} />
+      <div className="qn-grid">
+        {exam.questions.map((q, i) => {
+          const status = review ? finalGrade(q, session).status : null
+          const done = isAnswered(answers[q.id])
+          const flagged = flags.includes(q.id)
+          const label = status ? STATUS_LABEL[status] : done ? 'Beantwortet' : 'Offen'
+          const title = `Frage ${q.number} · ${label}${flagged ? ' · Markiert' : ''}`
+          return <button key={q.id} title={title} aria-label={title} aria-current={phase === 'run' && current === i ? 'step' : undefined}
+            className={`qn ${status ?? (done ? 'answered' : '')} ${flagged ? 'flagged' : ''}`}
+            onClick={() => {
+              if (window.matchMedia('(max-width: 900px)').matches) setExpanded(false)
+              go(i)
+            }}>
+            {q.number}{status && <small>{symbol[status]}</small>}
+          </button>
+        })}
+      </div>
+      {flags.length > 0 && <p className="marked"><Icon name="flag" size={15}/>{flags.length} markiert</p>}
+      <button className="btn btn-link" onClick={finish}>{review ? 'Überprüfung beenden' : phase === 'run' ? 'Versuch beenden …' : 'Zurück zum Versuch'}<Icon name="next" size={16}/></button>
+      {storageError && <p role="alert" className="danger">Lokales Speichern fehlgeschlagen</p>}
+    </div>
+  </aside>
+}
+
+function RunView({ session, update, submit, confirmSubmit, storageError }: {
+  session: Session; update: (p: Partial<Session>) => void; submit: () => void; confirmSubmit: () => void; storageError: boolean
+}) {
   const { exam, answers, flags, current, deadline, startedAt, phase } = session
+  const [hideTime, setHideTime] = useState(false)
   const now = useNow(true)
   const remaining = deadline ? deadline - now : null
   const submitted = useRef(false)
@@ -349,88 +404,80 @@ function RunView({ session, update, submit }: { session: Session; update: (p: Pa
   }, [remaining, submit])
 
   const q = exam.questions[current]
-  const go = (i: number) => { update({ current: i, phase: 'run' }); window.scrollTo(0, 0) }
+  const go = (i: number) => {
+    update({ current: i, phase: 'run' })
+    if (i === current) window.scrollTo(0, 0)
+  }
+  const finish = () => update({ phase: 'summary' })
   const setAnswer = (r: Response) => update({ answers: { ...answers, [q.id]: r } })
   const toggleFlag = (id: string) => update({ flags: flags.includes(id) ? flags.filter((f) => f !== id) : [...flags, id] })
   const last = current === exam.questions.length - 1
 
   return (
-    <main className="page quiz">
+    <main tabIndex={-1} className="page quiz">
+      <QuizNav session={session} go={go} finish={phase === 'run' ? finish : () => go(current)} storageError={storageError}/>
       <div className="quiz-main">
+        <div className="time-row">
+          <div className={`timer ${remaining != null && remaining < 60000 ? 'urgent' : ''}`}>
+            <Icon name="clock" size={18}/>
+            <span>{remaining == null ? 'Verstrichene Zeit' : 'Verbleibende Zeit'}</span>
+            {!hideTime && <b role="timer">{clock(remaining ?? now - (startedAt ?? now))}</b>}
+            <button onClick={() => setHideTime(!hideTime)}>{hideTime ? 'Anzeigen' : 'Ausblenden'}</button>
+          </div>
+        </div>
         {phase === 'run' ? (
           <>
-            <QuestionCard q={q} index={current} response={answers[q.id]} flagged={flags.includes(q.id)} onFlag={() => toggleFlag(q.id)}>
+            <QuestionCard q={q} index={current} response={answers[q.id]} flagged={flags.includes(q.id)} onFlag={() => toggleFlag(q.id)} storageError={storageError}>
               <AnswerInput q={q} value={answers[q.id]} onChange={setAnswer} />
             </QuestionCard>
             <div className="nav-buttons">
-              {current > 0 && <button className="btn btn-secondary" onClick={() => go(current - 1)}>Vorherige Seite</button>}
+              {current > 0 && <button className="btn btn-secondary" onClick={() => go(current - 1)}><Icon name="back" size={17}/>Vorherige Seite</button>}
               <span className="grow" />
               {last
-                ? <button className="btn btn-primary" onClick={() => update({ phase: 'summary' })}>Versuch beenden...</button>
-                : <button className="btn btn-primary" onClick={() => go(current + 1)}>Nächste Seite</button>}
+                ? <button className="btn btn-primary" onClick={finish}>Versuch beenden …</button>
+                : <button className="btn btn-primary" onClick={() => go(current + 1)}>Nächste Seite<Icon name="next" size={17}/></button>}
             </div>
           </>
         ) : (
           <section>
-            <h2>{exam.title}</h2>
-            <h3>Zusammenfassung des Versuchs</h3>
+            <h2>Zusammenfassung des Versuchs</h2>
+            <p>Wähle eine Frage, um deine Antwort vor der Abgabe zu prüfen.</p>
             <table className="generaltable">
               <thead><tr><th>Frage</th><th>Status</th><th>Punkte</th></tr></thead>
               <tbody>{exam.questions.map((x, i) => (
                 <tr key={x.id}>
-                  <td><button className="btn btn-link" onClick={() => go(i)}>{flags.includes(x.id) && '⚑ '}{x.number}</button></td>
-                  <td>{isAnswered(answers[x.id]) ? 'Antwort gespeichert' : 'Noch nicht beantwortet'}</td>
+                  <td><button className="btn btn-link" aria-label={`Frage ${x.number}${flags.includes(x.id) ? ', markiert' : ''}`} onClick={() => go(i)}>{flags.includes(x.id) && <Icon name="flag" size={16}/>}{x.number}</button></td>
+                  <td>{isAnswered(answers[x.id]) ? (storageError ? 'Beantwortet' : 'Antwort gespeichert') : 'Noch nicht beantwortet'}</td>
                   <td>{x.points == null ? '–' : fmt(x.points)}</td>
                 </tr>
               ))}</tbody>
             </table>
-            <div className="center">
+            <div className="actions center">
               <button className="btn btn-secondary" onClick={() => go(current)}>Zurück zum Versuch</button>
-              {remaining != null && <p>Verbleibende Zeit: {clock(remaining)}</p>}
-              <button className="btn btn-primary" onClick={() => {
-                const open = exam.questions.filter((x) => !isAnswered(answers[x.id])).length
-                if (confirm(`Abgabe? ${open ? `${open} Frage(n) unbeantwortet. ` : ''}Danach können Sie die Antworten nicht mehr ändern.`)) submit()
-              }}>Abgabe</button>
+              <button className="btn btn-primary" onClick={confirmSubmit}>Abgeben</button>
             </div>
           </section>
         )}
       </div>
-      <aside className="quiz-nav">
-        <div className="block">
-          <h4>Test-Navigation</h4>
-          <div className="qn-grid">
-            {exam.questions.map((x, i) => (
-              <button key={x.id} title={`Frage ${x.number}`}
-                className={`qn ${isAnswered(answers[x.id]) ? 'answered' : ''} ${i === current && phase === 'run' ? 'current' : ''} ${flags.includes(x.id) ? 'flagged' : ''}`}
-                onClick={() => go(i)}>{x.number}</button>
-            ))}
-          </div>
-          <button className="btn btn-link" onClick={() => update({ phase: 'summary' })}>Versuch beenden...</button>
-        </div>
-        <div className={`block timer ${remaining != null && remaining < 60000 ? 'urgent' : ''}`}>
-          {remaining != null
-            ? <>Verbleibende Zeit <b>{clock(remaining)}</b></>
-            : <>Verstrichene Zeit <b>{clock(now - (startedAt ?? now))}</b></>}
-        </div>
-      </aside>
     </main>
   )
 }
 
-function QuestionCard({ q, index, response, flagged, onFlag, grade: g, children }: {
-  q: Question; index: number; response?: Response; flagged?: boolean; onFlag?: () => void; grade?: Grade; children: ReactNode
+function QuestionCard({ q, index, response, flagged, onFlag, storageError, grade: g, children }: {
+  q: Question; index: number; response?: Response; flagged?: boolean; storageError?: boolean; onFlag?: () => void; grade?: Grade; children: ReactNode
 }) {
   return (
-    <div className={`que ${g ? g.status : ''}`} id={`q-${index}`}>
+    <div tabIndex={-1} className={`que ${g ? g.status : ''}`} id={`q-${index}`}>
       <div className="info">
-        <h3>Frage <span className="qno">{q.number}</span></h3>
-        <div className="state">{g ? STATUS_LABEL[g.status] : isAnswered(response) ? 'Antwort gespeichert' : 'Noch nicht beantwortet'}</div>
+        <h2>Frage <span className="qno">{q.number}</span></h2>
+        <div className="state" role="status">{g ? STATUS_LABEL[g.status] : isAnswered(response) ? (storageError ? 'Beantwortet' : 'Antwort gespeichert') : 'Noch nicht beantwortet'}</div>
         <div className="grade">
           {g
             ? (g.max == null ? 'Ohne Punkte' : g.score == null ? `Erreichbare Punkte: ${fmt(g.max)}` : `Erreichte Punkte ${fmt(g.score)} von ${fmt(g.max)}`)
             : (q.points == null ? 'Ohne Punkte' : `Erreichbare Punkte: ${fmt(q.points)}`)}
         </div>
-        {onFlag && <button className={`flag ${flagged ? 'on' : ''}`} onClick={onFlag}>{flagged ? '⚑ Markierung entfernen' : '⚐ Frage markieren'}</button>}
+        {onFlag && <button className={`flag ${flagged ? 'on' : ''}`} aria-pressed={flagged} onClick={onFlag}><Icon name="flag" size={16}/>{flagged ? 'Markierung entfernen' : 'Frage markieren'}</button>}
+        {!onFlag && flagged && <span className="marked"><Icon name="flag" size={15}/>Markiert</span>}
       </div>
       <div className="content">{children}</div>
     </div>
@@ -438,14 +485,15 @@ function QuestionCard({ q, index, response, flagged, onFlag, grade: g, children 
 }
 
 function AnswerInput({ q, value, onChange, readOnly }: { q: Question; value: Response; onChange?: (r: Response) => void; readOnly?: boolean }) {
+  const allowTab = useRef(false)
   const formulation = (body: ReactNode) => <div className="formulation"><Markdown text={q.prompt} />{body}</div>
   if ((q.type === 'single' || q.type === 'multiple') && q.options) {
     const chosen = Array.isArray(value) ? value : value ? [value] : []
     const key = q.answer?.correct
     const keyList = key == null ? [] : Array.isArray(key) ? key : [String(key)]
     return formulation(
-      <div className="ablock">
-        <div className="prompt-line">{q.type === 'single' ? 'Wählen Sie eine Antwort:' : 'Wählen Sie eine oder mehrere Antworten:'}</div>
+      <fieldset className="ablock">
+        <legend className="prompt-line">{q.type === 'single' ? 'Wähle eine Antwort:' : 'Wähle eine oder mehrere Antworten:'}</legend>
         {q.options.map((o, i) => {
           const on = chosen.includes(o.id)
           const mark = readOnly && on ? (keyList.length ? (keyList.includes(o.id) ? 'right' : 'wrong') : '') : ''
@@ -463,7 +511,7 @@ function AnswerInput({ q, value, onChange, readOnly }: { q: Question; value: Res
           )
         })}
         {!readOnly && q.type === 'single' && chosen.length > 0 && <button className="btn btn-link" onClick={() => onChange?.(undefined)}>Meine Auswahl löschen</button>}
-      </div>,
+      </fieldset>,
     )
   }
   const text = typeof value === 'string' ? value : ''
@@ -477,16 +525,21 @@ function AnswerInput({ q, value, onChange, readOnly }: { q: Question; value: Res
   return formulation(
     <div className="ablock">
       <textarea
+        aria-label={`Antwort auf Frage ${q.number}`}
         className={q.type === 'code' ? 'code' : ''} rows={q.type === 'code' ? 14 : 8} value={text} readOnly={readOnly} spellCheck={q.type !== 'code'}
         onChange={(e) => onChange?.(e.target.value)}
         onKeyDown={(e) => {
-          if (q.type !== 'code' || e.key !== 'Tab' || readOnly) return
+          if (q.type !== 'code' || readOnly) return
+          const escape = allowTab.current
+          allowTab.current = e.key === 'Escape'
+          if (e.key !== 'Tab' || e.shiftKey || escape) return
           e.preventDefault()
           const t = e.currentTarget, s = t.selectionStart
           onChange?.(text.slice(0, s) + '  ' + text.slice(t.selectionEnd))
           requestAnimationFrame(() => { t.selectionStart = t.selectionEnd = s + 2 })
         }}
       />
+      {q.type === 'code' && !readOnly && <small>Tab zum Einrücken. Esc, dann Tab zum Verlassen des Felds.</small>}
     </div>,
   )
 }
@@ -497,38 +550,47 @@ function ReviewView({ session, setManual, retry, leave }: { session: Session; se
   const { exam, answers, startedAt, submittedAt } = session
   const t = useMemo(() => totals(session), [session])
   return (
-    <main className="page review">
-      <table className="generaltable summary">
-        <tbody>
-          <tr><th>Begonnen am</th><td>{startedAt ? dateTime(startedAt) : '–'}</td></tr>
-          <tr><th>Status</th><td>Beendet</td></tr>
-          <tr><th>Beendet am</th><td>{submittedAt ? dateTime(submittedAt) : '–'}</td></tr>
-          <tr><th>Verbrauchte Zeit</th><td>{startedAt && submittedAt ? duration(submittedAt - startedAt) : '–'}</td></tr>
-          <tr><th>Bewertung</th><td><b>{fmt(t.score)}</b> von {fmt(t.max)} ({t.max ? Math.round((t.score / t.max) * 100) : 0} %)
-            {t.pending > 0 && <span className="muted"> · {t.pending} Frage(n) noch selbst bewerten</span>}
-            {t.unscored > 0 && <span className="muted"> · {t.unscored} ohne Punkte nicht gezählt</span>}
-          </td></tr>
-        </tbody>
-      </table>
-      {exam.questions.map((q, i) => {
-        const auto = grade(q, answers[q.id])
-        const g = finalGrade(q, session)
-        const right = correctText(q)
-        return (
-          <QuestionCard key={q.id} q={q} index={i} grade={g}>
-            <AnswerInput q={q} value={answers[q.id]} readOnly />
-            <div className="outcome">
-              {auto.status === 'manual' && <SelfCheck q={q} value={session.manual[q.id]} onSet={(v) => setManual(q.id, v)} />}
-              {right != null && <div className="rightanswer">Die richtige Antwort ist: <Markdown text={right} /></div>}
-              {q.answer?.explanation && <div className="generalfeedback"><Markdown text={q.answer.explanation} /></div>}
-              {right == null && !q.answer?.explanation && <div className="muted">Keine Lösung in der Quelle angegeben.</div>}
-            </div>
-          </QuestionCard>
-        )
-      })}
-      <div className="center actions">
-        <button className="btn btn-secondary" onClick={leave}>Anderen Test laden</button>
-        <button className="btn btn-primary" onClick={retry}>Neuer Versuch</button>
+    <main tabIndex={-1} className="page quiz review">
+      <QuizNav session={session} finish={leave} go={(i) => {
+        requestAnimationFrame(() => {
+          const card = document.getElementById('q-' + i)
+          card?.focus({ preventScroll: true })
+          card?.scrollIntoView()
+        })
+      }}/>
+      <div className="quiz-main">
+        <table className="generaltable summary">
+          <tbody>
+            <tr><th>Begonnen am</th><td>{startedAt ? dateTime(startedAt) : '–'}</td></tr>
+            <tr><th>Status</th><td>Beendet</td></tr>
+            <tr><th>Beendet am</th><td>{submittedAt ? dateTime(submittedAt) : '–'}</td></tr>
+            <tr><th>Verbrauchte Zeit</th><td>{startedAt && submittedAt ? duration(submittedAt - startedAt) : '–'}</td></tr>
+            <tr><th>Bewertung</th><td>{t.max ? <><b>{fmt(t.score)}</b> von {fmt(t.max)} ({Math.round((t.score / t.max) * 100)} %)</> : 'Ohne Punktwertung'}
+              {t.pending > 0 && <span className="muted"> · {questionCount(t.pending)} noch selbst bewerten</span>}
+              {t.unscored > 0 && t.unscored < exam.questions.length && <span className="muted"> · {t.unscored} ohne Punkte nicht gezählt</span>}
+            </td></tr>
+          </tbody>
+        </table>
+        {exam.questions.map((q, i) => {
+          const auto = grade(q, answers[q.id])
+          const g = finalGrade(q, session)
+          const right = correctText(q)
+          return (
+            <QuestionCard key={q.id} q={q} index={i} grade={g} flagged={session.flags.includes(q.id)}>
+              <AnswerInput q={q} value={answers[q.id]} readOnly />
+              <div className="outcome">
+                {auto.status === 'manual' && <SelfCheck q={q} value={session.manual[q.id]} onSet={(v) => setManual(q.id, v)} />}
+                {right != null && <div className="rightanswer">Die richtige Antwort ist: <Markdown text={right} /></div>}
+                {q.answer?.explanation && <div className="generalfeedback"><Markdown text={q.answer.explanation} /></div>}
+                {right == null && !q.answer?.explanation && <div className="muted">Keine Lösung in der Quelle angegeben.</div>}
+              </div>
+            </QuestionCard>
+          )
+        })}
+        <div className="center actions">
+          <button className="btn btn-secondary" onClick={leave}>Anderen Test laden</button>
+          <button className="btn btn-primary" onClick={retry}>Neuer Versuch</button>
+        </div>
       </div>
     </main>
   )
