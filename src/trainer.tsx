@@ -150,9 +150,7 @@ export default function Trainer() {
       </header>
       {storageError && <div role="alert" className="alert alert-warning">Couldn’t save changes in this browser. You may lose them if you reload the page.</div>}
       {!session && <LoadView onLoad={start} help={setDialog} />}
-      {session && phase !== 'edit' && <div className="exam-header page">
-        <h1><Icon name="test" size={36}/>{session.exam.title.trim() || 'Untitled quiz'}</h1>
-      </div>}
+      {session?.phase === 'review' && <ExamHeader exam={session.exam}/>}
       {session?.phase === 'edit' && (
         <EditView
           session={session}
@@ -358,23 +356,38 @@ function useNow(active: boolean) {
   return now
 }
 
+function ExamHeader({ exam, children }: { exam: Exam; children?: ReactNode }) {
+  return <div className="exam-header page">
+    <h1><Icon name="test" size={32}/>{exam.title.trim() || 'Untitled quiz'}</h1>
+    {children}
+  </div>
+}
+
+const compactNav = '(max-width: 960px)'
+
 function QuizNav({ session, go, finish }: {
   session: Session; go: (i: number) => void; finish?: () => void
 }) {
   const { exam, answers, current, flags, phase } = session
-  const [expanded, setExpanded] = useState(() => !window.matchMedia('(max-width: 900px)').matches)
+  const [expanded, setExpanded] = useState(() => !window.matchMedia(compactNav).matches)
+  useEffect(() => {
+    const media = window.matchMedia(compactNav)
+    const sync = () => setExpanded(!media.matches)
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
   const review = phase === 'review'
   const answered = exam.questions.filter(q => isAnswered(answers[q.id])).length
   const count = exam.questions.length
   const jump = (i: number) => {
-    if (window.matchMedia('(max-width: 900px)').matches) setExpanded(false)
+    if (window.matchMedia(compactNav).matches) setExpanded(false)
     go(i)
   }
   const nextFlag = exam.questions.findIndex((q, i) => i > current && flags.includes(q.id))
   const symbol = { correct: '✓', partial: '◐', incorrect: '✕', manual: '?', unanswered: '–' }
   return <aside className="quiz-nav" aria-label="Quiz navigation">
-    <button className="drawer-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      Quiz navigation<Icon name="panel"/>
+    <button className="drawer-toggle" aria-label="Quiz navigation" title={expanded ? 'Collapse navigation' : 'Expand navigation'} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <span>Quiz navigation</span><Icon name="panel"/>
     </button>
     <div hidden={!expanded}>
       <div className="progress-label">{answered} of {count} answered</div>
@@ -426,51 +439,53 @@ function RunView({ session, update, submit, confirmSubmit, storageError }: {
   const last = current === exam.questions.length - 1
 
   return (
-    <main tabIndex={-1} className={phase === 'run' ? 'page quiz' : 'page attempt-summary'}>
-      {phase === 'run' && <QuizNav session={session} go={go} finish={last ? undefined : finish}/>}
-      <div className="quiz-main">
-        <div className="time-row">
-          <button aria-expanded={!hideTime} onClick={() => setHideTime(!hideTime)} className={`timer ${remaining != null && remaining < 60000 ? 'urgent' : ''}`}>
-            <Icon name="clock" size={18}/>
-            <span>{remaining == null ? 'Time elapsed' : 'Time left'}</span>
-            {!hideTime && <b role="timer">{clock(remaining ?? now - (startedAt ?? now))}</b>}
-            <span className="timer-toggle">{hideTime ? 'Show' : 'Hide'}</span>
-          </button>
+    <>
+      <ExamHeader exam={exam}>
+        <button aria-expanded={!hideTime} onClick={() => setHideTime(!hideTime)} className={`timer ${remaining != null && remaining < 60000 ? 'urgent' : ''}`}>
+          <Icon name="clock" size={18}/>
+          <span>{remaining == null ? 'Time elapsed' : 'Time left'}</span>
+          {!hideTime && <b role="timer">{clock(remaining ?? now - (startedAt ?? now))}</b>}
+          <span className="timer-toggle">{hideTime ? 'Show' : 'Hide'}</span>
+        </button>
+      </ExamHeader>
+      <main tabIndex={-1} className={phase === 'run' ? 'page quiz attempt' : 'page attempt-summary'}>
+        {phase === 'run' && <QuizNav session={session} go={go} finish={last ? undefined : finish}/>}
+        <div className="quiz-main">
+          {phase === 'run' ? (
+            <>
+              <QuestionCard key={q.id} q={q} index={current} response={answers[q.id]} flagged={flags.includes(q.id)} onFlag={() => toggleFlag(q.id)} storageError={storageError}>
+                <AnswerInput q={q} value={answers[q.id]} onChange={setAnswer} />
+              </QuestionCard>
+              <div className="nav-buttons">
+                {current > 0 && <button className="btn btn-secondary" onClick={() => go(current - 1)}><Icon name="back" size={17}/>Previous page</button>}
+                <span className="grow" />
+                {last
+                  ? <button className="btn btn-primary" onClick={finish}>Finish attempt…</button>
+                  : <button className="btn btn-primary" onClick={() => go(current + 1)}>Next page<Icon name="next" size={17}/></button>}
+              </div>
+            </>
+          ) : (
+            <section>
+              <h2>Summary of attempt</h2>
+              <table className="generaltable question-list">
+                <thead><tr><th>Question</th><th>Status</th><th>Points</th></tr></thead>
+                <tbody>{exam.questions.map((x, i) => (
+                  <tr key={x.id}>
+                    <td><button className="btn btn-link" aria-label={`Question ${x.number}${flags.includes(x.id) ? ', flagged' : ''}`} onClick={() => go(i)}>{flags.includes(x.id) && <Icon name="flag" size={16}/>}{x.number}</button></td>
+                    <td>{isAnswered(answers[x.id]) ? (storageError ? 'Answered' : 'Answer saved') : 'Not yet answered'}</td>
+                    <td>{x.points == null ? '–' : fmt(x.points)}<Icon name="next" size={16}/></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+              <div className="actions center">
+                <button className="btn btn-secondary" onClick={() => go(current)}>Return to attempt</button>
+                <button className="btn btn-primary" onClick={confirmSubmit}>Submit</button>
+              </div>
+            </section>
+          )}
         </div>
-        {phase === 'run' ? (
-          <>
-            <QuestionCard q={q} index={current} response={answers[q.id]} flagged={flags.includes(q.id)} onFlag={() => toggleFlag(q.id)} storageError={storageError}>
-              <AnswerInput q={q} value={answers[q.id]} onChange={setAnswer} />
-            </QuestionCard>
-            <div className="nav-buttons">
-              {current > 0 && <button className="btn btn-secondary" onClick={() => go(current - 1)}><Icon name="back" size={17}/>Previous page</button>}
-              <span className="grow" />
-              {last
-                ? <button className="btn btn-primary" onClick={finish}>Finish attempt…</button>
-                : <button className="btn btn-primary" onClick={() => go(current + 1)}>Next page<Icon name="next" size={17}/></button>}
-            </div>
-          </>
-        ) : (
-          <section>
-            <h2>Summary of attempt</h2>
-            <table className="generaltable question-list">
-              <thead><tr><th>Question</th><th>Status</th><th>Points</th></tr></thead>
-              <tbody>{exam.questions.map((x, i) => (
-                <tr key={x.id}>
-                  <td><button className="btn btn-link" aria-label={`Question ${x.number}${flags.includes(x.id) ? ', flagged' : ''}`} onClick={() => go(i)}>{flags.includes(x.id) && <Icon name="flag" size={16}/>}{x.number}</button></td>
-                  <td>{isAnswered(answers[x.id]) ? (storageError ? 'Answered' : 'Answer saved') : 'Not yet answered'}</td>
-                  <td>{x.points == null ? '–' : fmt(x.points)}<Icon name="next" size={16}/></td>
-                </tr>
-              ))}</tbody>
-            </table>
-            <div className="actions center">
-              <button className="btn btn-secondary" onClick={() => go(current)}>Return to attempt</button>
-              <button className="btn btn-primary" onClick={confirmSubmit}>Submit</button>
-            </div>
-          </section>
-        )}
-      </div>
-    </main>
+      </main>
+    </>
   )
 }
 
@@ -534,7 +549,7 @@ function AnswerInput({ q, value, onChange, readOnly }: { q: Question; value: Res
     )
   }
   return formulation(
-    <div className="ablock">
+    <div className="ablock written-answer">
       <textarea
         aria-label={`Answer to question ${q.number}`}
         className={q.type === 'code' ? 'code' : ''} rows={q.type === 'code' ? 14 : 8} value={text} readOnly={readOnly} spellCheck={q.type !== 'code'}
